@@ -1,3 +1,6 @@
 __pyache___/
 *.db
 test_brain.py
+credentials.json
+bot-data/
+bot.pass
