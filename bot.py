@@ -1,36 +1,41 @@
-import discord
+from nio import *
 import asyncio
 import random
-import json
+from getpass import getpass
+
 from constants import *
-from functions import syinon, chain_probability_calc, generation
+import functions
 
 
-class YLBotClient(discord.Client):
-    async def on_ready(self):
-        print(f'{self.user} has connected to Discord!')
-        for guild in self.guilds:
-            print(
-                f'{self.user} подключились к чату:\n'
-                f'{guild.name}(id: {guild.id})')
+class YLBotClient(AsyncClient):
+    def __init__(self, homesserver, user):
+        super().__init__(homesserver, user)
+        self.memory = functions.MarkovMemory("memory.db") 
+        
+    async def on_invite(self, room, event):
+        if event.membership == "invite" and event.state_key == self.user_id:
+            await self.join(room.room_id)
 
-    async def on_member_join(self, member):
-        print("Кто-то поздоровался.")
-        await member.create_dm()
-        await member.dm_channel.send(
-            f'Привет, {member.name}!'
-        )
-
-    async def on_message(self, message):
-        print(f"Кто-то прислал сообщение в гильдии {message.guild.name}")
-        if message.author == self.user:
+    async def on_message(self, room, event):
+        if event.sender == self.user_id:
             return
-        elif "привет" in message.content.lower():
-            await message.channel.send("И тебе привет!")
-        else:
-            smth_to_send = syinon(message.content, message.guild.id, "discord")
-            if smth_to_send != "Ничего не придумалось." and random.choice([0, 1, 2, 3, 4, 5]) == 5:
-                await message.channel.send(smth_to_send)
+        self.memory.learn(room.room_id, event.body)
+        if random.random() <= REPLY_PROBABILITY:
+            response = self.memory.generation(room.room_id)
+            await self.room_send(room.room_id, "m.room.message", {"msgtype": "m.text", "body": response})
+        
+        
 
-client = YLBotClient()
-client.run(TOKEN)
+async def main():
+    client = YLBotClient(HOMESERVER, BOT_USER)
+    resp = await client.login(getpass("Пароль бота: "))
+    if not isinstance(resp, LoginResponse):
+        print("Не вошёл:", resp)
+        return
+    await client.sync(timeout=30000, full_state=True)   # прочитать старое до подписки
+    client.add_event_callback(client.on_invite, InviteMemberEvent)
+    client.add_event_callback(client.on_message, RoomMessageText)
+    await client.sync_forever(timeout=30000)
+
+
+asyncio.run(main())
